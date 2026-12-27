@@ -1,47 +1,83 @@
-import { onSnapshot, query, orderBy, where, doc, getDoc, getDocs } from 'firebase/firestore'
+import {
+  onSnapshot,
+  query,
+  orderBy,
+  where,
+  doc,
+  getDoc,
+  FirestoreError,
+  Query,
+} from 'firebase/firestore'
 import { useEffect, useState, Dispatch, SetStateAction } from 'react'
 import { database } from '../../firebaseConfig'
 import { postsRef } from '../../utils/post'
 import { GetPost } from 'types/post'
 
 /**
+ * 記事取得の状態（読み込み中・エラー含む）
+ */
+export type PostsState = {
+  error: FirestoreError | null
+  loading: boolean
+  posts: Array<GetPost>
+}
+
+const logPostsError = (error: FirestoreError): void => {
+  // eslint-disable-next-line no-console
+  console.error('記事の取得に失敗しました', error)
+}
+
+/**
+ * post一覧を読み込み中・エラー状態付きで取得する共通処理
+ */
+const usePostsState = (postsQuery: Query): PostsState => {
+  const [state, setState] = useState<PostsState>({ error: null, loading: true, posts: [] })
+
+  useEffect(() => {
+    const unsubscribe = onSnapshot(
+      postsQuery,
+      (querySnapshot) => {
+        const posts = querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id } as GetPost))
+        setState({ error: null, loading: false, posts })
+      },
+      (error) => {
+        logPostsError(error)
+        setState((prev) => ({ error, loading: false, posts: prev.posts }))
+      },
+    )
+
+    return () => unsubscribe()
+    // postsQueryは初回レンダリング時のものを使う（既存hookと同じ挙動）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  return state
+}
+
+/**
+ * 新しいpostを取得（読み込み中・エラー状態付き）
+ * @returns PostsState
+ */
+export const useFetchPostState = (): PostsState => usePostsState(postsRef)
+
+/**
+ * 古いpostを取得（読み込み中・エラー状態付き）
+ * @returns PostsState
+ */
+export const useGetOldPostsState = (): PostsState =>
+  usePostsState(query(postsRef, orderBy('timestamp', 'asc')))
+
+/**
  * 新しいpostを取得
  * @returns postData
  */
-export const useFetchPost = (): Array<GetPost> => {
-  const [postData, setPostData] = useState<Array<GetPost> | []>([])
-
-  useEffect(() => {
-    const unsubscribe = onSnapshot(postsRef, (querySnapshot) => {
-      const posts = querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id } as GetPost))
-      setPostData(posts)
-    })
-
-    return () => unsubscribe()
-  }, [])
-
-  return postData
-}
+export const useFetchPost = (): Array<GetPost> => useFetchPostState().posts
 
 /**
  * 古いpostを取得
  * @returns oldPostData
  */
-export const useGetOldPosts = (): Array<GetPost> => {
-  const oldPost = query(postsRef, orderBy('timestamp', 'asc'))
-  const [oldPostData, setOldPostData] = useState<Array<GetPost> | []>([])
-
-  useEffect(() => {
-    const unsubscribe = onSnapshot(oldPost, (querySnapshot) => {
-      const posts = querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id } as GetPost))
-      setOldPostData(posts)
-    })
-
-    return () => unsubscribe()
-  }, [])
-
-  return oldPostData
-}
+export const useGetOldPosts = (): Array<GetPost> => useGetOldPostsState().posts
 
 /**
  * いいね順でpostを取得
@@ -52,9 +88,13 @@ export const useGetLikePosts = async (
 ): Promise<void> => {
   const likePost = query(postsRef, orderBy('likes', 'desc'))
 
-  onSnapshot(likePost, (querySnapshot) => {
-    setPostData(querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })))
-  })
+  onSnapshot(
+    likePost,
+    (querySnapshot) => {
+      setPostData(querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })))
+    },
+    logPostsError,
+  )
 }
 
 /**
@@ -66,9 +106,13 @@ export const useGetNetabrePosts = async (
 ): Promise<void> => {
   const netabarePost = query(postsRef, where('netabare', '==', 'spoil'))
 
-  onSnapshot(netabarePost, (querySnapshot) => {
-    setPostData(querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })))
-  })
+  onSnapshot(
+    netabarePost,
+    (querySnapshot) => {
+      setPostData(querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })))
+    },
+    logPostsError,
+  )
 }
 
 /**
@@ -80,9 +124,13 @@ export const useGetNoNetabrePosts = async (
 ): Promise<void> => {
   const noNetabarePost = query(postsRef, where('netabare', '==', 'notSpoil'))
 
-  onSnapshot(noNetabarePost, (querySnapshot) => {
-    setPostData(querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })))
-  })
+  onSnapshot(
+    noNetabarePost,
+    (querySnapshot) => {
+      setPostData(querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })))
+    },
+    logPostsError,
+  )
 }
 
 /**
@@ -92,18 +140,7 @@ export const useGetNoNetabrePosts = async (
 export const useGetMyPosts = (myEmail: string): Array<GetPost> => {
   const myPosts = query(postsRef, where('email', '==', myEmail))
 
-  const [postData, setPostData] = useState<Array<GetPost> | []>([])
-
-  useEffect(() => {
-    const unsubscribe = onSnapshot(myPosts, (querySnapshot) => {
-      const posts = querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id } as GetPost))
-      setPostData(posts)
-    })
-
-    return () => unsubscribe()
-  }, [])
-
-  return postData
+  return usePostsState(myPosts).posts
 }
 
 /**
@@ -116,9 +153,13 @@ export const useGetLikedPosts = async (
 ): Promise<void> => {
   const myLikedPosts = query(postsRef, where('likes_email', 'array-contains', myEmail))
 
-  onSnapshot(myLikedPosts, (querySnapshot) => {
-    setLikedPosts(querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })))
-  })
+  onSnapshot(
+    myLikedPosts,
+    (querySnapshot) => {
+      setLikedPosts(querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })))
+    },
+    logPostsError,
+  )
 }
 
 /**
@@ -138,6 +179,8 @@ export const useGetPost = async (routerId: string): Promise<GetPost | undefined>
 
     return postData as GetPost
   } catch (error) {
+    // eslint-disable-next-line no-console
+    console.error('記事の取得に失敗しました', error)
     return undefined
   }
 }
@@ -152,9 +195,13 @@ export const useGetUsersPosts = async (
 ): Promise<void> => {
   const userPosts = query(postsRef, where('userid', '==', userId))
 
-  onSnapshot(userPosts, (querySnapshot) => {
-    setPostData(querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })))
-  })
+  onSnapshot(
+    userPosts,
+    (querySnapshot) => {
+      setPostData(querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })))
+    },
+    logPostsError,
+  )
 }
 
 //同じカテゴリの投稿を取得
@@ -187,9 +234,13 @@ export const useGetCategoryPosts = async (
     where('id', '!=', routerid),
   )
 
-  onSnapshot(categoryPosts, (querySnapshot) => {
-    setPostData(querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })))
-  })
+  onSnapshot(
+    categoryPosts,
+    (querySnapshot) => {
+      setPostData(querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })))
+    },
+    logPostsError,
+  )
 }
 
 /**
@@ -199,9 +250,13 @@ export const useGetCategoryPosts = async (
 export const useGetCategoryOldPosts = async (setPostData, postCategory: string): Promise<void> => {
   const categoryPosts = query(postsRef, where('category', '==', postCategory), orderBy('timestamp'))
 
-  onSnapshot(categoryPosts, (querySnapshot) => {
-    setPostData(querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })))
-  })
+  onSnapshot(
+    categoryPosts,
+    (querySnapshot) => {
+      setPostData(querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })))
+    },
+    logPostsError,
+  )
 }
 
 /**
@@ -215,7 +270,11 @@ export const useGetCategoryLikePosts = async (setPostData, postCategory: string)
     orderBy('likes', 'desc'),
   )
 
-  onSnapshot(categoryPosts, (querySnapshot) => {
-    setPostData(querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })))
-  })
+  onSnapshot(
+    categoryPosts,
+    (querySnapshot) => {
+      setPostData(querySnapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })))
+    },
+    logPostsError,
+  )
 }

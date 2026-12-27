@@ -4,15 +4,15 @@ import { Navigation } from 'swiper/modules'
 import { Swiper, SwiperSlide } from 'swiper/react'
 import { CategoryList } from 'layouts/components/text'
 import { CommonHead, CardPost, TopTitle } from 'layouts/components/ui'
-import { useGetOldPosts, useFetchPost } from 'layouts/hooks'
+import { useGetOldPostsState, useFetchPostState } from 'layouts/hooks'
 import { GetPost } from 'types/post'
 import 'swiper/css'
 import 'swiper/css/navigation'
 import 'swiper/css/pagination'
 
 export default function Index() {
-  const oldPostData = useGetOldPosts()
-  const postData = useFetchPost()
+  const oldPosts = useGetOldPostsState()
+  const posts = useFetchPostState()
 
   return (
     <div className='m-auto w-11/12 md:w-full'>
@@ -21,18 +21,32 @@ export default function Index() {
       {/* おすすめ記事 */}
       <TopTitle title='おすすめ記事' url='/top/recommend' />
       <SwiperSection
-        posts={oldPostData}
+        posts={oldPosts.posts}
+        loading={oldPosts.loading}
+        error={oldPosts.error}
         prevClass='prev-button-recommend'
         nextClass='next-button-recommend'
       />
 
       {/* 新着記事 */}
       <TopTitle title='新着記事' url='/top/new' />
-      <SwiperSection posts={postData} prevClass='prev-button' nextClass='next-button' />
+      <SwiperSection
+        posts={posts.posts}
+        loading={posts.loading}
+        error={posts.error}
+        prevClass='prev-button'
+        nextClass='next-button'
+      />
 
       {/* 投稿一覧 */}
       <TopTitle title='投稿一覧' url='/top/all' />
-      <SwiperSection posts={postData} prevClass='prev-button-all' nextClass='next-button-all' />
+      <SwiperSection
+        posts={posts.posts}
+        loading={posts.loading}
+        error={posts.error}
+        prevClass='prev-button-all'
+        nextClass='next-button-all'
+      />
 
       {/* カテゴリ一覧 */}
       <TopTitle title='カテゴリで探す' />
@@ -43,13 +57,23 @@ export default function Index() {
 
 function SwiperSection({
   posts,
+  loading,
+  error,
   prevClass,
   nextClass,
 }: {
   posts: GetPost[]
+  loading: boolean
+  error: Error | null
   prevClass: string
   nextClass: string
 }) {
+  let emptyMessage = '記事がありません。'
+  if (loading) {
+    emptyMessage = '読み込み中…'
+  } else if (error) {
+    emptyMessage = '記事の取得に失敗しました。'
+  }
   const breakpoints = {
     0: { slidesPerView: 1.5 },
     768: { slidesPerView: 3.5 },
@@ -76,7 +100,7 @@ function SwiperSection({
         lazyPreloadPrevNext={2}
       >
         {posts.length === 0 ? (
-          <p className='my-2 text-center'>記事がありません。</p>
+          <p className='my-2 text-center'>{emptyMessage}</p>
         ) : (
           posts.map((post) => (
             <SwiperSlide key={post.id}>
